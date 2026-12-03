@@ -108,6 +108,9 @@ def atualizar_paciente(
 
     atualizacoes = dados.model_dump(exclude_unset=True)
 
+    if any(c in atualizacoes and atualizacoes[c] is None for c in ("nome", "cpf", "data_nascimento")):
+        raise HTTPException(422, "Campos obrigatórios não podem ser nulos.")
+
     novo_cpf = atualizacoes.get("cpf")
 
     if novo_cpf and novo_cpf != paciente.cpf:

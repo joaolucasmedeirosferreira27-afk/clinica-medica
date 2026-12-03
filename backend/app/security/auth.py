@@ -1,5 +1,6 @@
 
 import os
+import secrets
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -15,7 +16,7 @@ from backend.app.models.usuario import Usuario
 # Chave secreta para assinatura dos tokens JWT
 SECRET_KEY = os.getenv(
     "SECRET_KEY",
-    "CHAVE-APENAS-PARA-DESENVOLVIMENTO-LOCAL"
+    secrets.token_urlsafe(48)
 )
 
 ALGORITHM = "HS256"
@@ -72,7 +73,7 @@ def get_usuario_atual(
 
         usuario_id = payload.get("sub")
 
-        if usuario_id is None:
+        if not isinstance(usuario_id, str) or not usuario_id.isdecimal():
             raise erro
 
     except jwt.InvalidTokenError:

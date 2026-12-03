@@ -3,7 +3,7 @@ from fastapi import FastAPI
 
 from backend.app.database import engine, Base
 from backend.app import models
-from backend.app.routers import auth, pacientes, medicos, consultas
+from backend.app.routers import auth, pacientes, medicos, consultas, complementos
 from pathlib import Path
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -75,3 +75,5 @@ def verificar_saude():
 def abrir_sistema():
     arquivo = BASE_DIR / "templates" / "index.html"
     return arquivo.read_text(encoding="utf-8")
+
+app.include_router(complementos.router, tags=["Módulos complementares"])
