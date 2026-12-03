@@ -21,3 +21,7 @@ Interface e API: login, dashboard, cadastro e edição de pacientes, cadastro de
 
 ## Limitações
 Protótipo local, não destinado à produção. Interface com menus por perfil; o perfil paciente ainda não possui portal individual. Não há vínculo entre conta médica e cadastro de médico, nem portal do paciente. Conflitos verificam início igual, não duração/disponibilidade. Auditoria sem edição pela API, mas não imutável contra acesso ao banco. Não há comprovação de LGPD, disponibilidade ou desempenho. Bootstrap inicial deve ser desabilitado/protegido antes de exposição pública. Não publique banco, senhas ou arquivos de pacientes. A chave aleatória padrão muda ao reiniciar; configure SECRET_KEY no ambiente.
+
+## MedCore — atualização visual
+
+Interface com tema claro/escuro, menu compacto e identidade verde-petróleo. Consultas têm duração presumida de 30 minutos para verificação de sobreposição. Não há ainda garantia de concorrência, agenda individual ou portal do paciente. Use somente dados fictícios. Execute `python -m pytest backend/tests -v` após instalar as dependências.

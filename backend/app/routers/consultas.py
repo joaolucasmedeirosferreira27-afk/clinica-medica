@@ -1,5 +1,5 @@
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -31,7 +31,8 @@ def validar_agendamento(db, medico_id, data_hora, consulta_id=None):
 
     conflito = db.query(Consulta).filter(
         Consulta.medico_id == medico_id,
-        Consulta.data_hora == data_hora,
+        Consulta.data_hora > data_hora - timedelta(minutes=30),
+        Consulta.data_hora < data_hora + timedelta(minutes=30),
         Consulta.status == "agendada"
     )
 

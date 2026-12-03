@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 app = FastAPI(
-    title="Sistema de Gestão para Clínica Médica",
+    title="MedCore — Gestão Clínica",
     description="API para gerenciamento de uma clínica médica.",
     version="1.0.0"
     
