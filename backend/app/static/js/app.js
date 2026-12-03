@@ -1,263 +1,35 @@
-
-let token = null;
-let pacientes = [];
-let medicos = [];
-let consultas = [];
-let especialidades = [];
-
-const $ = id => document.getElementById(id);
-
-function mostrarAlerta(mensagem, tipo = "success") {
-    const alerta = $("alerta");
-    alerta.textContent = mensagem;
-    alerta.className = `alert alert-${tipo}`;
-}
-
-async function api(url, options = {}) {
-    const headers = {
-        ...options.headers
-    };
-
-    if (token) {
-        headers.Authorization = `Bearer ${token}`;
-    }
-
-    if (options.body && !(options.body instanceof FormData)) {
-        headers["Content-Type"] = "application/json";
-    }
-
-    const resposta = await fetch(url, {
-        ...options,
-        headers
-    });
-
-    if (resposta.status === 401) {
-        logout();
-        throw new Error("Sessão expirada. Faça login novamente.");
-    }
-
-    const dados = await resposta.json();
-
-    if (!resposta.ok) {
-        throw new Error(
-            typeof dados.detail === "string"
-                ? dados.detail
-                : "Erro ao realizar operação."
-        );
-    }
-
-    return dados;
-}
-
-$("loginForm").addEventListener("submit", async event => {
-    event.preventDefault();
-
-    const form = new URLSearchParams();
-    form.append("username", $("email").value);
-    form.append("password", $("senha").value);
-
-    try {
-        $("loginError").textContent = "";
-
-        const resposta = await fetch("/auth/login", {
-            method: "POST",
-            body: form
-        });
-
-        const dados = await resposta.json();
-
-        if (!resposta.ok) {
-            throw new Error("E-mail ou senha inválidos.");
-        }
-
-        token = dados.access_token;
-
-        const usuario = await api("/auth/me");
-
-        $("usuarioNome").textContent = usuario.nome;
-        $("loginScreen").classList.add("d-none");
-        $("appScreen").classList.remove("d-none");
-
-        await carregarDados();
-    } catch (erro) {
-        $("loginError").textContent = erro.message;
-    }
-});
-
-function logout() {
-    token = null;
-    $("appScreen").classList.add("d-none");
-    $("loginScreen").classList.remove("d-none");
-    $("senha").value = "";
-}
-
-function mostrarSecao(secao) {
-    document.querySelectorAll(".page-section").forEach(elemento => {
-        elemento.classList.add("d-none");
-    });
-
-    $(secao).classList.remove("d-none");
-
-    $("pageTitle").textContent =
-        secao.charAt(0).toUpperCase() + secao.slice(1);
-}
-
-async function carregarDados() {
-    try {
-        [pacientes, medicos, consultas, especialidades] =
-            await Promise.all([
-                api("/pacientes/"),
-                api("/medicos/"),
-                api("/consultas/"),
-                api("/medicos/especialidades")
-            ]);
-
-        $("totalPacientes").textContent = pacientes.length;
-        $("totalMedicos").textContent = medicos.length;
-        $("totalConsultas").textContent =
-            consultas.filter(c => c.status === "agendada").length;
-
-        renderizarPacientes();
-        renderizarMedicos();
-        renderizarConsultas();
-        carregarSeletores();
-    } catch (erro) {
-        mostrarAlerta(erro.message, "danger");
-    }
-}
-
-function criarCelula(linha, valor) {
-    const td = document.createElement("td");
-    td.textContent = valor ?? "-";
-    linha.appendChild(td);
-}
-
-function renderizarPacientes() {
-    const tabela = $("tabelaPacientes");
-    tabela.replaceChildren();
-
-    pacientes.forEach(p => {
-        const linha = document.createElement("tr");
-        [p.id, p.nome, p.cpf, p.telefone].forEach(
-            valor => criarCelula(linha, valor)
-        );
-        tabela.appendChild(linha);
-    });
-}
-
-function renderizarMedicos() {
-    const tabela = $("tabelaMedicos");
-    tabela.replaceChildren();
-
-    medicos.forEach(m => {
-        const especialidade = especialidades.find(
-            e => e.id === m.especialidade_id
-        );
-
-        const linha = document.createElement("tr");
-
-        [
-            m.id,
-            m.nome,
-            m.crm,
-            especialidade?.nome ?? "Não informada"
-        ].forEach(valor => criarCelula(linha, valor));
-
-        tabela.appendChild(linha);
-    });
-}
-
-function renderizarConsultas() {
-    const tabela = $("tabelaConsultas");
-    tabela.replaceChildren();
-
-    consultas.forEach(c => {
-        const paciente = pacientes.find(p => p.id === c.paciente_id);
-        const medico = medicos.find(m => m.id === c.medico_id);
-
-        const linha = document.createElement("tr");
-
-        [
-            c.id,
-            paciente?.nome ?? "Paciente não encontrado",
-            medico?.nome ?? "Médico não encontrado",
-            new Date(c.data_hora).toLocaleString("pt-BR"),
-            c.status
-        ].forEach(valor => criarCelula(linha, valor));
-
-        tabela.appendChild(linha);
-    });
-}
-
-function preencherSelect(id, itens) {
-    const select = $(id);
-    select.replaceChildren();
-
-    itens.forEach(item => {
-        const option = document.createElement("option");
-        option.value = item.id;
-        option.textContent = item.nome;
-        select.appendChild(option);
-    });
-}
-
-function carregarSeletores() {
-    preencherSelect("consultaPaciente", pacientes);
-    preencherSelect("consultaMedico", medicos);
-}
-
-$("formPaciente").addEventListener("submit", async event => {
-    event.preventDefault();
-
-    const dados = {
-        nome: $("pacienteNome").value,
-        cpf: $("pacienteCpf").value,
-        data_nascimento: $("pacienteNascimento").value,
-        telefone: $("pacienteTelefone").value || null,
-        email: $("pacienteEmail").value || null,
-        alergias: $("pacienteAlergias").value || null
-    };
-
-    try {
-        await api("/pacientes/", {
-            method: "POST",
-            body: JSON.stringify(dados)
-        });
-
-        bootstrap.Modal.getInstance($("modalPaciente")).hide();
-        $("formPaciente").reset();
-
-        await carregarDados();
-        mostrarAlerta("Paciente cadastrado com sucesso.");
-    } catch (erro) {
-        mostrarAlerta(erro.message, "danger");
-        alert(erro.message);
-    }
-});
-
-$("formConsulta").addEventListener("submit", async event => {
-    event.preventDefault();
-
-    const dados = {
-        paciente_id: Number($("consultaPaciente").value),
-        medico_id: Number($("consultaMedico").value),
-        data_hora: $("consultaData").value,
-        observacoes: $("consultaObservacoes").value || null
-    };
-
-    try {
-        await api("/consultas/", {
-            method: "POST",
-            body: JSON.stringify(dados)
-        });
-
-        bootstrap.Modal.getInstance($("modalConsulta")).hide();
-        $("formConsulta").reset();
-
-        await carregarDados();
-        mostrarAlerta("Consulta agendada com sucesso.");
-    } catch (erro) {
-        mostrarAlerta(erro.message, "danger");
-        alert(erro.message);
-    }
-});
+'use strict';
+const $=id=>document.getElementById(id), el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
+let token=null,user=null,section='dashboard',data={},epoch=0;
+const roles={administrador:'Administrador',recepcao:'Recepção',medico:'Médico',paciente:'Paciente'};
+const staff=()=>user&&user.perfil!=='paciente', admin=()=>user?.perfil==='administrador', management=()=>admin()||user?.perfil==='recepcao', doctor=()=>user?.perfil==='medico';
+const money=v=>Number(v/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}), date=v=>v?new Date(v).toLocaleString('pt-BR'):'—';
+function message(t,error=false){$('message').hidden=false;$('message').textContent=t;$('message').className=error?'error':''}
+async function request(path,method='GET',body,raw=false){const headers={Authorization:`Bearer ${token}`};if(body!==undefined&&!(body instanceof FormData)){headers['Content-Type']='application/json';body=JSON.stringify(body)}const r=await fetch(path,{method,headers,body});if(r.status===401){logout();throw Error('Sessão expirada.')}if(!r.ok){let j=await r.json().catch(()=>({}));throw Error(typeof j.detail==='string'?j.detail:JSON.stringify(j.detail||'Falha na operação.'))}return raw?r.blob():r.json()}
+function logout(){epoch++;token=null;user=null;data={};$('content').replaceChildren();$('nav').replaceChildren();$('fields').replaceChildren();$('user').textContent='';if($('dialog').open)$('dialog').close();$('app').hidden=true;$('login').hidden=false;$('loginForm').reset();$('loginError').textContent=''}
+$('logout').onclick=logout;$('close').onclick=()=>$('dialog').close();
+$('loginForm').onsubmit=async e=>{e.preventDefault();try{const r=await fetch('/auth/login',{method:'POST',body:new URLSearchParams(new FormData(e.target))});if(!r.ok)throw Error('E-mail ou senha inválidos.');token=(await r.json()).access_token;user=await request('/auth/me');$('user').textContent=`${user.nome} • ${roles[user.perfil]}`;$('login').hidden=true;$('app').hidden=false;await navigate('dashboard')}catch(err){$('loginError').textContent=err.message}};
+const menus=[['dashboard','Visão geral',()=>true],['pacientes','Pacientes',staff],['medicos','Médicos e especialidades',staff],['consultas','Consultas',staff],['prontuarios','Prontuários e prescrições',doctor],['exames','Exames',doctor],['financeiro','Financeiro',management],['usuarios','Usuários',admin],['auditoria','Auditoria',admin]];
+function btn(t,fn){const b=el('button',t);b.type='button';b.onclick=async()=>{try{await fn()}catch(e){message(e.message,true)}};return b}
+function table(headers,rows){const wrap=el('div');wrap.className='tablewrap';const t=el('table'),head=el('thead'),tr=el('tr');headers.forEach(h=>tr.append(el('th',h)));head.append(tr);t.append(head);const body=el('tbody');rows.forEach(row=>{const tr=el('tr');row.forEach(v=>{const td=el('td');if(v instanceof Node)td.append(v);else td.textContent=v??'—';tr.append(td)});body.append(tr)});if(!rows.length){const tr=el('tr'),td=el('td','Nenhum registro encontrado.');td.colSpan=headers.length;tr.append(td);body.append(tr)}t.append(body);wrap.append(t);return wrap}
+function actions(...buttons){const d=el('div');buttons.forEach(b=>d.append(b));return d}
+function toolbar(...buttons){const d=el('div');d.className='toolbar';buttons.forEach(b=>d.append(b));$('content').append(d);return d}
+function searchable(headers,rows){const input=el('input');input.placeholder='Pesquisar registros…';toolbar(input);const box=el('div');$('content').append(box);const draw=()=>box.replaceChildren(table(headers,rows.filter(r=>r.some(v=>!(v instanceof Node)&&String(v??'').toLowerCase().includes(input.value.toLowerCase())))));input.oninput=draw;draw()}
+const field=(name,label,type='text',value='',required=true,options)=>({name,label,type,value,required,options});
+const options=(items,label=x=>x.nome)=>items.map(x=>[x.id,label(x)]);
+function edit(title,fields,save){$('formTitle').textContent=title;$('fields').replaceChildren();$('formError').textContent='';for(const f of fields){const l=el('label',f.label),n=el(f.options?'select':f.type==='textarea'?'textarea':'input');n.name=f.name;n.required=f.required;if(f.options){n.append(new Option('Selecione…',''));f.options.forEach(([v,t])=>n.append(new Option(t,v)))}else if(f.type!=='textarea')n.type=f.type;if(f.type==='file')n.accept='application/pdf';else n.value=f.value??'';if(f.type==='number'){n.step=f.name==='valor'?'0.01':'1';n.min='0.01'}l.append(n);$('fields').append(l)}$('editor').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button:not([type])');if(b)b.disabled=true;try{await save(Object.fromEntries(new FormData(e.target)));$('dialog').close();await navigate(section);message('Operação concluída.')}catch(err){$('formError').textContent=err.message}finally{if(b)b.disabled=false}};$('dialog').showModal()}
+const patientName=id=>data.pacientes?.find(x=>x.id===id)?.nome||`#${id}`, doctorName=id=>data.medicos?.find(x=>x.id===id)?.nome||`#${id}`, consultationName=c=>`#${c.id} • ${patientName(c.paciente_id)} • ${date(c.data_hora)}`;
+async function load(){const entries=staff()?[['pacientes','/pacientes/'],['medicos','/medicos/'],['especialidades','/medicos/especialidades'],['consultas','/consultas/']]:[];if(management())entries.push(['pagamentos','/pagamentos']);if(doctor())entries.push(['prontuarios','/prontuarios']);if(admin())entries.push(['usuarios','/usuarios'],['auditoria','/auditoria']);const result=await Promise.all(entries.map(async ([k,p])=>[k,await request(p)]));return Object.fromEntries(result)}
+async function navigate(s){if(!menus.some(([k,,allow])=>k===s&&allow()))return;const seq=++epoch;section=s;$('message').hidden=true;$('title').textContent=menus.find(x=>x[0]===s)[1];$('nav').replaceChildren(...menus.filter(x=>x[2]()).map(([k,t])=>{const b=btn(t,()=>navigate(k));if(k===s)b.className='active';return b}));$('content').replaceChildren(el('p','Carregando…'));try{const d=await load();if(seq!==epoch||!user)return;data=d;$('content').replaceChildren();await render(s,seq)}catch(e){if(seq===epoch){$('content').replaceChildren();message(e.message,true)}}}
+function patient(p={}){edit(p.id?'Editar paciente':'Novo paciente',[field('nome','Nome','text',p.nome),field('cpf','CPF','text',p.cpf),field('data_nascimento','Nascimento','date',p.data_nascimento),...['telefone','email','endereco','historico_medico','alergias'].map(k=>field(k,({telefone:'Telefone',email:'E-mail',endereco:'Endereço',historico_medico:'Histórico médico',alergias:'Alergias'})[k],k==='email'?'email':k.includes('historico')?'textarea':'text',p[k],false))],v=>request('/pacientes/'+(p.id||''),p.id?'PUT':'POST',v))}
+function appointment(c={}){const fields=c.id?[]:[field('paciente_id','Paciente','select','',true,options(data.pacientes)),field('medico_id','Médico','select','',true,options(data.medicos))];fields.push(field('data_hora','Data e hora','datetime-local',c.data_hora?.slice(0,16)),field('observacoes','Observações','textarea',c.observacoes,false));edit(c.id?'Reagendar':'Nova consulta',fields,v=>request('/consultas/'+(c.id||''),c.id?'PUT':'POST',{...v,...(!c.id?{paciente_id:Number(v.paciente_id),medico_id:Number(v.medico_id)}:{})}))}
+async function download(path,name){const blob=await request(path,'GET',undefined,true),url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+async function render(s,seq){const root=$('content');if(s==='dashboard'){if(!staff()){root.append(el('p','Conta de paciente: portal individual ainda não disponível.'));return}const metrics=el('div');metrics.className='metrics';const values=[['Pacientes',data.pacientes.length],['Médicos',data.medicos.length],['Agendadas',data.consultas.filter(c=>c.status==='agendada').length]];if(management())values.push(['Receita registrada',money(data.pagamentos.reduce((a,p)=>a+p.valor_centavos,0))]);values.forEach(([k,v])=>{const d=el('div');d.className='metric';d.append(el('span',k),el('strong',v));metrics.append(d)});root.append(metrics);const p=el('div');p.className='panel';p.append(el('h2','Situação das consultas'));for(const status of ['agendada','realizada','cancelada']){const n=data.consultas.filter(c=>c.status===status).length;p.append(el('span',`${status} • ${n}`));const bar=el('div');bar.className='bar';const i=el('i');i.style.width=`${100*n/Math.max(1,data.consultas.length)}%`;bar.append(i);p.append(bar)}root.append(p,el('h2','Próximas consultas'),table(['Paciente','Médico','Horário'],data.consultas.filter(c=>c.status==='agendada'&&new Date(c.data_hora)>new Date()).slice(0,8).map(c=>[patientName(c.paciente_id),doctorName(c.medico_id),date(c.data_hora)])));return}
+if(s==='pacientes'){if(management())toolbar(btn('+ Paciente',()=>patient()));searchable(['Nome','CPF','Telefone','Ações'],data.pacientes.map(p=>[p.nome,p.cpf,p.telefone,management()?btn('Editar',()=>patient(p)):'—']));return}
+if(s==='medicos'){if(admin())toolbar(btn('+ Especialidade',()=>edit('Nova especialidade',[field('nome','Nome'),field('descricao','Descrição','textarea','',false)],v=>request('/medicos/especialidades','POST',v))),btn('+ Médico',()=>edit('Novo médico',[field('nome','Nome'),field('crm','CRM'),field('telefone','Telefone','text','',false),field('email','E-mail','email','',false),field('especialidade_id','Especialidade','select','',true,options(data.especialidades))],v=>request('/medicos/','POST',{...v,especialidade_id:Number(v.especialidade_id)}))));searchable(['Nome','CRM','Especialidade'],data.medicos.map(m=>[m.nome,m.crm,data.especialidades.find(e=>e.id===m.especialidade_id)?.nome]));root.append(el('h2','Especialidades'),table(['Nome','Descrição'],data.especialidades.map(e=>[e.nome,e.descricao])));return}
+if(s==='consultas'){if(management())toolbar(btn('+ Consulta',()=>appointment()));searchable(['Paciente','Médico','Data','Status','Ações'],data.consultas.map(c=>[patientName(c.paciente_id),doctorName(c.medico_id),date(c.data_hora),c.status,management()&&c.status==='agendada'?actions(btn('Reagendar',()=>appointment(c)),...['cancelada','realizada'].map(status=>btn(status==='cancelada'?'Cancelar':'Concluir',async()=>{if(confirm('Confirmar alteração?')){await request(`/consultas/${c.id}/status`,'PATCH',{status});await navigate(s)}}))):'—']));return}
+if(s==='prontuarios'){toolbar(btn('+ Prontuário',()=>edit('Novo prontuário',[field('consulta_id','Consulta','select','',true,options(data.consultas,consultationName)),field('anamnese','Anamnese','textarea'),field('diagnostico','Diagnóstico','textarea'),field('prescricao','Prescrição','textarea','',false)],v=>request('/prontuarios','POST',{...v,consulta_id:Number(v.consulta_id)}))));searchable(['ID','Consulta','Anamnese','Diagnóstico','Prescrição'],data.prontuarios.map(p=>[p.id,p.consulta_id,p.anamnese,p.diagnostico,p.prescricao]));return}
+if(s==='exames'){toolbar(btn('+ Anexar PDF',()=>edit('Anexar exame',[field('id','Prontuário','select','',true,options(data.prontuarios,p=>`Prontuário #${p.id}`)),field('arquivo','PDF até 5 MB','file')],v=>{const f=new FormData();f.append('arquivo',v.arquivo);return request(`/prontuarios/${v.id}/exames`,'POST',f)})));const rows=await Promise.all(data.prontuarios.map(async p=>(await request(`/prontuarios/${p.id}/exames`)).map(e=>[p.id,e.nome,btn('Baixar',()=>download(`/exames/${e.id}`,'exame.pdf'))])));if(seq===epoch)root.append(table(['Prontuário','Arquivo','Ações'],rows.flat()));return}
+if(s==='financeiro'){toolbar(btn('+ Pagamento',()=>edit('Registrar pagamento',[field('consulta_id','Consulta','select','',true,options(data.consultas.filter(c=>c.status!=='cancelada'&&!data.pagamentos.some(p=>p.consulta_id===c.id)),consultationName)),field('valor','Valor em reais','number'),field('forma','Forma','select','',true,[['pix','Pix'],['dinheiro','Dinheiro'],['cartao','Cartão']])],v=>request('/pagamentos','POST',{consulta_id:Number(v.consulta_id),valor_centavos:Math.round(Number(v.valor)*100),forma:v.forma}))));searchable(['Consulta','Valor','Forma','Data','Recibo'],data.pagamentos.map(p=>[p.consulta_id,money(p.valor_centavos),p.forma,date(p.criado_em),btn('Baixar',()=>download(`/pagamentos/${p.id}/recibo`,`recibo-${p.id}.txt`))]));return}
+if(s==='usuarios'){toolbar(btn('+ Usuário',()=>edit('Novo usuário',[field('nome','Nome'),field('email','E-mail','email'),field('senha','Senha (mínimo 8 caracteres)','password'),field('perfil','Perfil','select','',true,Object.entries(roles))],v=>request('/usuarios','POST',v))));searchable(['Nome','E-mail','Perfil','Ativo'],data.usuarios.map(u=>[u.nome,u.email,roles[u.perfil],u.ativo?'Sim':'Não']));return}
+if(s==='auditoria')searchable(['ID','Usuário','Ação','Registro','Data'],data.auditoria.map(a=>[a.id,a.usuario_id,a.acao,a.registro_id,date(a.criado_em)]));}
